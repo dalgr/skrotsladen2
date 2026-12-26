@@ -17,6 +17,10 @@ document.documentElement.lang = t('sv', 'en');
 $('#what').textContent = t('Tomten letar efter skiftnyckeln …', 'Santa is looking for the spanner …');
 $('#turn-text').textContent = t('Vrid telefonen', 'Turn your phone');
 
+// Whether the browser reads the newer, quicker kind of sums. An iPhone does from 16.4.
+const simd = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; } })();
+const VOICE = simd ? FILES.voice : FILES.plain;
+
 // --- the glass: three picture points where one would do is wasted warmth --------------------
 const MOST = touch ? 2 : 1.5;
 const real = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') ?? Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
@@ -37,10 +41,10 @@ async function orchestra() {
     // nobody hears the top third on a telephone, but the battery feels it
     const rate = ctx.sampleRate > 40000 ? ctx.sampleRate * 2 / 3 : ctx.sampleRate;
     const { port1, port2 } = new MessageChannel();
-    worker = new Worker('voice.js', { type: 'module' });
+    worker = new Worker('voice.js');
     worker.onmessage = e => { beat = e.data; };
     worker.onerror = e => console.error('ljud: ' + e.message);
-    worker.postMessage({ wasm: FILES.voice, rate, port: port1 }, [port1]);
+    worker.postMessage({ wasm: VOICE, rate, port: port1 }, [port1]);
     player.port.postMessage({ step: rate / ctx.sampleRate, port: port2 }, [port2]);
     player.connect(ctx.destination);
     for (const w of waiting) worker.postMessage(w, [w.buffer]);
@@ -56,8 +60,8 @@ async function awake() { try { if (!document.hidden && navigator.wakeLock && (!l
 function firstTouch() {
   awake();
   if (large || installed || !touch || iphone) return;
-  large = true;
-  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+  // refused while the finger is on its way down, granted when it lifts; once is enough
+  document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => { large = true; return screen.orientation?.lock?.('landscape'); }).catch(() => {});
 }
 let gone = false;
 document.addEventListener('visibilitychange', () => {
@@ -91,12 +95,13 @@ function card(jpeg) {
   share.hidden = !navigator.canShare?.({ files: [file] });
   save.hidden = iphone && !share.hidden; // an iPhone saves from its own share sheet
   share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
-  if (!dialog.open) dialog.showModal();
+  // before iOS 15.4 there are no such windows; then it is laid on top by hand, see style.css
+  if (dialog.showModal) { if (!dialog.open) dialog.showModal(); } else dialog.setAttribute('open', '');
 }
-$('#card-close').onclick = () => dialog.close();
+$('#card-close').onclick = () => dialog.close ? dialog.close() : dialog.removeAttribute('open');
 
 // --- what the game asks for ----------------------------------------------------------------
-let chart;
+let chart, shown = 0, fall = trouble;
 globalThis.skrot = {
   load: read,
   store: write,
@@ -110,12 +115,15 @@ globalThis.skrot = {
     return beat;
   },
   ready: () => {
+    shown = performance.now();
     write('motor-start', '');
-    write('motor-bad', '0');
+    if (document.documentElement.dataset.motor === 'webgpu') write('motor-bad', '0');
     keepAll();
     $('#curtain').classList.add('gone');
     setTimeout(() => $('#curtain').remove(), 700);
   },
+  // the engine has given up: before the first picture the other one may do better, after it the save will
+  stopped: () => { if ($('#curtain')) fall(new Error('motorn stannade')); else if (performance.now() - shown > 30000) location.reload(); },
   left: () => { const g = gone; gone = false; return g; },
   edges: () => Float32Array.from(rims),
   chart: () => { const c = chart; chart = null; return c; },
@@ -125,7 +133,7 @@ globalThis.skrot = {
 async function keepAll() {
   if (!navigator.serviceWorker?.controller && !ask.has('utan-sw')) await navigator.serviceWorker?.ready;
   const f = FILES[document.documentElement.dataset.motor];
-  (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({ keep: [f.js, f.wasm, FILES.land, FILES.voice] });
+  (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({ keep: [f.js, f.wasm, FILES.land, VOICE] });
 }
 
 // --- installing it -------------------------------------------------------------------------
@@ -171,21 +179,42 @@ async function fetched(name, file, size) {
 async function motor() {
   const want = ask.get('motor');
   if (want && FILES[want]) return want;
-  // twice in a row it never got as far as a picture: take the other road
-  const bad = read('motor-start') === 'webgpu' ? +(read('motor-bad') || 0) + 1 : +(read('motor-bad') || 0);
-  write('motor-bad', String(bad));
-  if (FILES.webgpu && bad < 2) {
+  // twice in a row it never got as far as a picture: take the other road, and try again in a week
+  let bad = +(read('motor-bad') || 0);
+  if (bad >= 2 && !(Date.now() - +(read('motor-when') || 0) < 7 * 864e5)) bad = 0;
+  if (read('motor-start') === 'webgpu') fell(++bad);
+  if (FILES.webgpu && simd && bad < 2) {
     try { if (await navigator.gpu?.requestAdapter()) return 'webgpu'; } catch {}
   }
-  return FILES.webgl ? 'webgl' : 'webgpu';
+  if (!FILES.webgl) return 'webgpu';
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl || !halves(gl)) throw new Old();
+  gl.getExtension('WEBGL_lose_context')?.loseContext(); // only asking
+  return 'webgl';
+}
+const fell = n => { write('motor-bad', String(n)); write('motor-when', String(Date.now())); };
+class Old extends Error {}
+/// The game paints with more light than a screen can show. An iPhone before iOS 16.4 may only offer that
+/// in half precision, which is what the game uses, except for the glow round the lamps. The engine does
+/// not know the word for it, so it is told that all is well, and the glow is given a kind of paper that works.
+function halves(gl) {
+  if (gl.getExtension('EXT_color_buffer_float')) return true;
+  if (!gl.getExtension('EXT_color_buffer_half_float')) return false;
+  const P = WebGL2RenderingContext.prototype, { getSupportedExtensions: all, getExtension: one, texStorage2D: paper } = P;
+  P.getSupportedExtensions = function () { return [...(all.call(this) ?? []), 'EXT_color_buffer_float']; };
+  P.getExtension = function (n) { return one.call(this, n === 'EXT_color_buffer_float' ? 'EXT_color_buffer_half_float' : n); };
+  P.texStorage2D = function (t, n, f, w, h) { return paper.call(this, t, n, f === 0x8C3A ? 0x881A : f, w, h); }; // R11F_G11F_B10F: RGBA16F
+  return true;
 }
 function trouble(e) {
   console.error(e);
   $('#bar').hidden = true;
-  $('#what').textContent = navigator.onLine === false
+  $('#what').textContent = e instanceof Old
+    ? t('Den här webbläsaren är för gammal för släden. Det behövs iOS 15 eller en nyare Chrome, Firefox eller Safari.', 'This browser is too old for the sleigh. It needs iOS 15, or a newer Chrome, Firefox or Safari.')
+    : navigator.onLine === false
     ? t('Ingen kontakt med nätet. Första gången måste spelet hämtas.', 'No connection. The game has to be fetched the first time.')
     : t('Släden startade inte. Prova att ladda om, eller en nyare webbläsare.', 'The sleigh won’t start. Try reloading, or a newer browser.');
-  $('#hint').hidden = false;
+  $('#hint').hidden = e instanceof Old;
   $('#hint').textContent = String(e?.message ?? e).slice(0, 200);
 }
 async function go() {
@@ -209,14 +238,18 @@ async function go() {
   chart = new Uint8Array(land);
   write('motor-start', kind);
   // if it falls over before the first picture, say so, or take the other road
-  window.addEventListener('error', e => {
-    if (!$('#curtain') || $('#curtain').classList.contains('gone') || /control flow/.test(e.message)) return;
-    if (kind === 'webgpu' && FILES.webgl && !ask.get('motor')) { write('motor-bad', '2'); location.reload(); }
-    else trouble(e.error ?? e.message);
-  });
+  fall = e => {
+    if (!$('#curtain') || $('#curtain').classList.contains('gone') || /control flow/.test(String(e?.message ?? e))) return;
+    if (kind === 'webgpu' && FILES.webgl && !ask.get('motor')) { fell(2); location.reload(); }
+    else trouble(e);
+  };
+  window.addEventListener('error', e => fall(e.error ?? e.message));
+  window.addEventListener('unhandledrejection', e => fall(e.reason));
+  // a minute without a picture is no slow telephone, it is a WebGPU that has got stuck
+  if (kind === 'webgpu') setTimeout(() => { if (!document.hidden) fall(new Error('ingen bild')); }, 60000);
   $('#what').textContent = t('Tomten blandar färgerna …', 'Santa is mixing the paints …');
   try { await glue.default({ module_or_path: wasm }); }
-  catch (e) { if (!/control flow/.test(String(e))) throw e; } // how winit says that it has taken over
+  catch (e) { fall(e); } // how winit says that it has taken over
 }
 go().catch(trouble);
 for (const e of ['beforeunload', 'pagehide']) window.addEventListener(e, () => write('motor-start', ''));
