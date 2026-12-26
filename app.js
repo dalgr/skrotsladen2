@@ -22,9 +22,9 @@ const simd = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 1
 const VOICE = simd ? FILES.voice : FILES.plain;
 
 // --- the glass: three picture points where one would do is wasted warmth --------------------
-const MOST = touch ? 2 : 1.5;
+let most = 2; // three for a newer telephone, see go()
 const real = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') ?? Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
-Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(real.get.call(window), MOST) });
+Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(real.get.call(window), most) });
 // or the engine measures the true points behind our back
 if (globalThis.ResizeObserverEntry) delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
 
@@ -181,7 +181,8 @@ async function motor() {
   if (want && FILES[want]) return want;
   // twice in a row it never got as far as a picture: take the other road, and try again in a week
   let bad = +(read('motor-bad') || 0);
-  if (bad >= 2 && !(Date.now() - +(read('motor-when') || 0) < 7 * 864e5)) bad = 0;
+  // (a new engine gets a new chance at once)
+  if (read('motor-of') !== FILES.webgpu?.wasm || bad >= 2 && !(Date.now() - +(read('motor-when') || 0) < 7 * 864e5)) bad = 0;
   if (read('motor-start') === 'webgpu') fell(++bad);
   if (FILES.webgpu && simd && bad < 2) {
     try { if (await navigator.gpu?.requestAdapter()) return 'webgpu'; } catch {}
@@ -192,7 +193,7 @@ async function motor() {
   gl.getExtension('WEBGL_lose_context')?.loseContext(); // only asking
   return 'webgl';
 }
-const fell = n => { write('motor-bad', String(n)); write('motor-when', String(Date.now())); };
+const fell = n => { write('motor-bad', String(n)); write('motor-when', String(Date.now())); write('motor-of', FILES.webgpu?.wasm ?? ''); };
 class Old extends Error {}
 /// The game paints with more light than a screen can show. An iPhone before iOS 16.4 may only offer that
 /// in half precision, which is what the game uses, except for the glow round the lamps. The engine does
@@ -205,6 +206,23 @@ function halves(gl) {
   P.getExtension = function (n) { return one.call(this, n === 'EXT_color_buffer_float' ? 'EXT_color_buffer_half_float' : n); };
   P.texStorage2D = function (t, n, f, w, h) { return paper.call(this, t, n, f === 0x8C3A ? 0x881A : f, w, h); }; // R11F_G11F_B10F: RGBA16F
   return true;
+}
+/// Safari does not let a shader call a texture or a sampler by a second name (`let t = some_texture;`),
+/// and the shaders that come with the engine do. There the first name is put back wherever the second is used.
+function firstNames(code) {
+  const things = new Set([...code.matchAll(/(\w+)\s*:\s*(?:texture_|sampler)/g)].map(m => m[1]));
+  const seconds = [...code.matchAll(/\blet\s+(\w+)\s*=\s*(\w+)\s*;/g)].filter(m => things.has(m[2]));
+  for (const { index, 0: line, 1: second, 2: first } of seconds.reverse()) {
+    const from = index + line.length;
+    let to = from;
+    for (let deep = 0; to < code.length; to++) {
+      if (code[to] === '{') deep++;
+      else if (code[to] === '}' && --deep < 0) break;
+    }
+    const body = code.slice(from, to).replace(new RegExp(`(\\.\\s*)?\\b${second}\\b`, 'g'), (word, dot) => dot ? word : first);
+    code = code.slice(0, index) + body + code.slice(to);
+  }
+  return code;
 }
 function trouble(e) {
   console.error(e);
@@ -221,6 +239,11 @@ async function go() {
   const kind = await motor(), f = FILES[kind];
   document.documentElement.dataset.motor = kind;
   if (kind === 'webgpu') {
+    most = touch ? 3 : 2;
+    if (!navigator.gpu.wgslLanguageFeatures?.has('texture_and_sampler_let') || ask.has('namn')) {
+      const make = GPUDevice.prototype.createShaderModule;
+      GPUDevice.prototype.createShaderModule = function (d) { return make.call(this, { ...d, code: firstNames(d.code) }); };
+    }
     // a telephone may take the graphics away while we are in a pocket: start again from the save
     const old = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...a) {
@@ -230,6 +253,14 @@ async function go() {
     };
   } else {
     $('#game').addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 300));
+    // Where a value is the same all over a triangle, WebGL reads it from the last corner and Metal from the
+    // first, so Safari rewrites every triangle. Ours have the same value in all corners: any one will do.
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...a) {
+      const gl = get.apply(this, a);
+      if (a[0] === 'webgl2') gl?.getExtension('WEBGL_provoking_vertex')?.provokingVertexWEBGL(0x8E4D); // FIRST_VERTEX_CONVENTION
+      return gl;
+    };
   }
   const [glue, wasm, land] = await Promise.all([
     import('./' + f.js), fetched('wasm', f.wasm, f.size),
