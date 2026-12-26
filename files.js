@@ -1,4 +1,4 @@
 export const FILES = {
-  land: 'land-28e911487b.jpg', landSize: 661686, voice: 'voice-7631fd7234.wasm',
-  webgpu: { js: 'webgpu-cb7b892822.js', wasm: 'webgpu-b3af5d1f4b.wasm', size: 45955819 },
+  land: 'land-f4a3188f7c.jpg', landSize: 610624, voice: 'voice-416ac0fb9e.wasm',
+  webgpu: { js: 'webgpu-f20c1a4adb.js', wasm: 'webgpu-4d35f3cb66.wasm', size: 49422519 },
 };
