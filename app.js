@@ -22,7 +22,7 @@ const simd = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 1
 const VOICE = simd ? FILES.voice : FILES.plain;
 
 // --- the glass: three picture points where one would do is wasted warmth --------------------
-let most = 2; // three for a newer telephone, see go()
+const most = 2;
 const real = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio') ?? Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio');
 Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(real.get.call(window), most) });
 // or the engine measures the true points behind our back
@@ -116,14 +116,12 @@ globalThis.skrot = {
   },
   ready: () => {
     shown = performance.now();
-    write('motor-start', '');
-    if (document.documentElement.dataset.motor === 'webgpu') write('motor-bad', '0');
     keepAll();
     $('#curtain').classList.add('gone');
     setTimeout(() => $('#curtain').remove(), 700);
   },
-  // the engine has given up: before the first picture the other one may do better, after it the save will
   size: () => { const r = $('#stage').getBoundingClientRect(); return new Float32Array([r.width || innerWidth, r.height || innerHeight]); },
+  // the engine has given up: before the first picture we say so, after it we start again from the save
   stopped: () => { if ($('#curtain')) fall(new Error('motorn stannade')); else if (performance.now() - shown > 30000) location.reload(); },
   left: () => { const g = gone; gone = false; return g; },
   edges: () => Float32Array.from(rims),
@@ -133,7 +131,7 @@ globalThis.skrot = {
 // The first time, the engine arrives before the service worker does; ask it to keep what we use.
 async function keepAll() {
   if (!navigator.serviceWorker?.controller && !ask.has('utan-sw')) await navigator.serviceWorker?.ready;
-  const f = FILES[document.documentElement.dataset.motor];
+  const f = FILES.webgl;
   (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({ keep: [f.js, f.wasm, FILES.land, VOICE] });
 }
 
@@ -176,25 +174,12 @@ async function fetched(name, file, size) {
   } });
   return new Response(body, { headers: { 'Content-Type': r.headers.get('Content-Type') ?? 'application/wasm' } });
 }
-/// The newer way to the graphics if there is one, and it did not fail us last time.
-async function motor() {
-  const want = ask.get('motor');
-  if (want && FILES[want]) return want;
-  // twice in a row it never got as far as a picture: take the other road, and try again in a week
-  let bad = +(read('motor-bad') || 0);
-  // (a new engine gets a new chance at once)
-  if (read('motor-of') !== FILES.webgpu?.wasm || bad >= 2 && !(Date.now() - +(read('motor-when') || 0) < 7 * 864e5)) bad = 0;
-  if (read('motor-start') === 'webgpu') fell(++bad);
-  if (FILES.webgpu && simd && bad < 2) {
-    try { if (await navigator.gpu?.requestAdapter()) return 'webgpu'; } catch {}
-  }
-  if (!FILES.webgl) return 'webgpu';
+/// Whether the browser has the graphics that the engine needs.
+function able() {
   const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl || !halves(gl)) throw new Old();
   gl.getExtension('WEBGL_lose_context')?.loseContext(); // only asking
-  return 'webgl';
 }
-const fell = n => { write('motor-bad', String(n)); write('motor-when', String(Date.now())); write('motor-of', FILES.webgpu?.wasm ?? ''); };
 class Old extends Error {}
 /// The game paints with more light than a screen can show. An iPhone before iOS 16.4 may only offer that
 /// in half precision, which is what the game uses, except for the glow round the lamps. The engine does
@@ -208,23 +193,6 @@ function halves(gl) {
   P.texStorage2D = function (t, n, f, w, h) { return paper.call(this, t, n, f === 0x8C3A ? 0x881A : f, w, h); }; // R11F_G11F_B10F: RGBA16F
   return true;
 }
-/// Safari does not let a shader call a texture or a sampler by a second name (`let t = some_texture;`),
-/// and the shaders that come with the engine do. There the first name is put back wherever the second is used.
-function firstNames(code) {
-  const things = new Set([...code.matchAll(/(\w+)\s*:\s*(?:texture_|sampler)/g)].map(m => m[1]));
-  const seconds = [...code.matchAll(/\blet\s+(\w+)\s*=\s*(\w+)\s*;/g)].filter(m => things.has(m[2]));
-  for (const { index, 0: line, 1: second, 2: first } of seconds.reverse()) {
-    const from = index + line.length;
-    let to = from;
-    for (let deep = 0; to < code.length; to++) {
-      if (code[to] === '{') deep++;
-      else if (code[to] === '}' && --deep < 0) break;
-    }
-    const body = code.slice(from, to).replace(new RegExp(`(\\.\\s*)?\\b${second}\\b`, 'g'), (word, dot) => dot ? word : first);
-    code = code.slice(0, index) + body + code.slice(to);
-  }
-  return code;
-}
 function trouble(e) {
   console.error(e);
   $('#bar').hidden = true;
@@ -237,57 +205,35 @@ function trouble(e) {
   $('#hint').textContent = String(e?.message ?? e).slice(0, 200);
 }
 async function go() {
-  const kind = await motor(), f = FILES[kind];
-  document.documentElement.dataset.motor = kind;
-  if (kind === 'webgpu') {
-    // three points where one would do, unless that was too much for this telephone the last time
-    most = touch && read('glass') !== f.wasm ? 3 : 2;
-    if (!navigator.gpu.wgslLanguageFeatures?.has('texture_and_sampler_let') || ask.has('namn')) {
-      const make = GPUDevice.prototype.createShaderModule;
-      GPUDevice.prototype.createShaderModule = function (d) { return make.call(this, { ...d, code: firstNames(d.code) }); };
-    }
-    // a telephone may take the graphics away while we are in a pocket: start again from the save
-    const old = GPUAdapter.prototype.requestDevice;
-    GPUAdapter.prototype.requestDevice = async function (...a) {
-      const d = await old.apply(this, a);
-      d.lost.then(i => { if (i.reason !== 'destroyed') location.reload(); });
-      return d;
-    };
-  } else {
-    $('#game').addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 300));
-    // Where a value is the same all over a triangle, WebGL reads it from the last corner and Metal from the
-    // first, so Safari rewrites every triangle. Ours have the same value in all corners: any one will do.
-    const get = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (...a) {
-      const gl = get.apply(this, a);
-      if (a[0] === 'webgl2') gl?.getExtension('WEBGL_provoking_vertex')?.provokingVertexWEBGL(0x8E4D); // FIRST_VERTEX_CONVENTION
-      return gl;
-    };
-  }
+  able();
+  const f = FILES.webgl;
+  // a telephone may take the graphics away while we are in a pocket: start again from the save
+  $('#game').addEventListener('webglcontextlost', () => setTimeout(() => location.reload(), 300));
+  // Where a value is the same all over a triangle, WebGL reads it from the last corner and Metal from the
+  // first, so Safari rewrites every triangle. Ours have the same value in all corners: any one will do.
+  const get = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (...a) {
+    const gl = get.apply(this, a);
+    if (a[0] === 'webgl2') gl?.getExtension('WEBGL_provoking_vertex')?.provokingVertexWEBGL(0x8E4D); // FIRST_VERTEX_CONVENTION
+    return gl;
+  };
   const [glue, wasm, land] = await Promise.all([
     import('./' + f.js), fetched('wasm', f.wasm, f.size),
     fetched('land', FILES.land, FILES.landSize).then(r => r.arrayBuffer()),
   ]);
   chart = new Uint8Array(land);
-  write('motor-start', kind);
-  // if it falls over before the first picture, say so, or take the other road
+  // if it falls over before the first picture, say so
   fall = e => {
     if (!$('#curtain') || $('#curtain').classList.contains('gone') || /control flow/.test(String(e?.message ?? e))) return;
-    console.warn('motorn föll: ' + (e?.stack ?? e));
-    if (most > 2) { write('glass', f.wasm); if (read('glass') === f.wasm) return location.reload(); }
-    if (kind === 'webgpu' && FILES.webgl && !ask.get('motor')) { fell(2); location.reload(); }
-    else trouble(e);
+    trouble(e);
   };
   window.addEventListener('error', e => fall(e.error ?? e.message));
   window.addEventListener('unhandledrejection', e => fall(e.reason));
-  // a minute without a picture is no slow telephone, it is a WebGPU that has got stuck
-  if (kind === 'webgpu') setTimeout(() => { if (!document.hidden) fall(new Error('ingen bild')); }, 60000);
   $('#what').textContent = t('Tomten blandar färgerna …', 'Santa is mixing the paints …');
   try { await glue.default({ module_or_path: wasm }); }
   catch (e) { fall(e); } // how winit says that it has taken over
 }
 go().catch(trouble);
-for (const e of ['beforeunload', 'pagehide']) window.addEventListener(e, () => write('motor-start', ''));
 window.addEventListener('contextmenu', e => { if (!dialog.open) e.preventDefault(); });
 document.addEventListener('gesturestart', e => e.preventDefault());
 

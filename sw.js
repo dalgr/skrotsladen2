@@ -1,5 +1,5 @@
 // Everything is kept on the telephone, so the sleigh runs in the woods too. build.sh fills in the list.
-const VERSION = '8fa77675bf00';
+const VERSION = '4e4f9bb5a3fc';
 const SHELL = ['./', 'style.css', 'app.js', 'files.js', 'voice.js', 'player.js', 'manifest.webmanifest', 'head.ttf', 'body.ttf', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const NAME = 'skrot-' + VERSION;
 self.addEventListener('install', e => {
@@ -9,7 +9,7 @@ self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     // engine files carry a mark of what is in them, so those that are still in use move along
     const now = await caches.open(NAME);
-    const keep = new Set(['land-ed32b95227.jpg', 'plain-7414e7bff5.wasm', 'voice-19a0d950f3.wasm', 'webgl-d8a4ffbe66.wasm', 'webgl-ed6f656c9e.js', 'webgpu-a50cd4f0cc.js', 'webgpu-e82a82ad39.wasm'].map(u => new URL(u, self.registration.scope).href));
+    const keep = new Set(['land-ed32b95227.jpg', 'plain-7414e7bff5.wasm', 'voice-19a0d950f3.wasm', 'webgl-d8a4ffbe66.wasm', 'webgl-ed6f656c9e.js'].map(u => new URL(u, self.registration.scope).href));
     for (const n of await caches.keys()) {
       if (n === NAME || !n.startsWith('skrot-')) continue;
       const old = await caches.open(n);
