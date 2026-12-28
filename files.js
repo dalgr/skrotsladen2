@@ -1,5 +1,5 @@
 export const FILES = {
-  land: 'land-f4a3188f7c.jpg', landSize: 610624, voice: 'voice-e835199551.wasm', plain: 'plain-b1b2d104bb.wasm',
-  webgpu: { js: 'webgpu-f31b0ba99c.js', wasm: 'webgpu-338c5fd73c.wasm', size: 46290382 },
-  webgl: { js: 'webgl-4d0d390a42.js', wasm: 'webgl-15c0050282.wasm', size: 33788837 },
+  land: 'land-ed32b95227.jpg', landSize: 605946, voice: 'voice-19a0d950f3.wasm', plain: 'plain-7414e7bff5.wasm',
+  webgpu: { js: 'webgpu-a50cd4f0cc.js', wasm: 'webgpu-e82a82ad39.wasm', size: 49760257 },
+  webgl: { js: 'webgl-ed6f656c9e.js', wasm: 'webgl-d8a4ffbe66.wasm', size: 36297083 },
 };

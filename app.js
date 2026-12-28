@@ -123,6 +123,7 @@ globalThis.skrot = {
     setTimeout(() => $('#curtain').remove(), 700);
   },
   // the engine has given up: before the first picture the other one may do better, after it the save will
+  size: () => { const r = $('#stage').getBoundingClientRect(); return new Float32Array([r.width || innerWidth, r.height || innerHeight]); },
   stopped: () => { if ($('#curtain')) fall(new Error('motorn stannade')); else if (performance.now() - shown > 30000) location.reload(); },
   left: () => { const g = gone; gone = false; return g; },
   edges: () => Float32Array.from(rims),
@@ -239,7 +240,8 @@ async function go() {
   const kind = await motor(), f = FILES[kind];
   document.documentElement.dataset.motor = kind;
   if (kind === 'webgpu') {
-    most = touch ? 3 : 2;
+    // three points where one would do, unless that was too much for this telephone the last time
+    most = touch && read('glass') !== f.wasm ? 3 : 2;
     if (!navigator.gpu.wgslLanguageFeatures?.has('texture_and_sampler_let') || ask.has('namn')) {
       const make = GPUDevice.prototype.createShaderModule;
       GPUDevice.prototype.createShaderModule = function (d) { return make.call(this, { ...d, code: firstNames(d.code) }); };
@@ -271,6 +273,8 @@ async function go() {
   // if it falls over before the first picture, say so, or take the other road
   fall = e => {
     if (!$('#curtain') || $('#curtain').classList.contains('gone') || /control flow/.test(String(e?.message ?? e))) return;
+    console.warn('motorn föll: ' + (e?.stack ?? e));
+    if (most > 2) { write('glass', f.wasm); if (read('glass') === f.wasm) return location.reload(); }
     if (kind === 'webgpu' && FILES.webgl && !ask.get('motor')) { fell(2); location.reload(); }
     else trouble(e);
   };
